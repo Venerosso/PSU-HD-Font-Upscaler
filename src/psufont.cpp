@@ -1,4 +1,4 @@
-// PSU HD Font - snmpapi.dll proxy for the PC version of Phantasy Star Universe.
+// PSU HD Font Upscaler - text mod for the PC version of Phantasy Star Universe.
 //
 // How the game draws text (names from the client's own RTTI / asset names):
 //   segafon.bin : 16x16 glyphs, 2 bits per pixel, 64 bytes each
@@ -50,7 +50,7 @@ static void LoadConfig() {
     cfg.weight = std::min(900, std::max(100, (int)GetPrivateProfileIntW(L"Font", L"Weight", 600, ini)));
     cfg.scale = GetPrivateProfileIntW(L"Font", L"Scale", 0, ini);
     if (cfg.scale != 1 && cfg.scale != 2 && cfg.scale != 4 && cfg.scale != 8) cfg.scale = 0;
-    cfg.dump = GetPrivateProfileIntW(L"Font", L"SaveFontSheet", 1, ini) != 0;
+    cfg.dump = GetPrivateProfileIntW(L"Font", L"SaveDebugFiles", 0, ini) != 0;
     cfg.size = std::min(120, std::max(70, (int)GetPrivateProfileIntW(L"Font", L"SizePercent", 100, ini))) / 100.0f;
 }
 
@@ -681,10 +681,35 @@ static DWORD WINAPI Retry(void*) {         // only needed when the exe unpacks i
     return 0;
 }
 
-// ------------------------------------------------------------- snmpapi proxy
+#ifndef PSUFONT_ASI
+// ------------------------------------------------------------- DLL stand-in
+// Built as version.dll by default (PSUFONT_SNMP: snmpapi.dll, PSUFONT_ASI: no
+// stand-in at all). Every export jumps straight to Windows' own copy.
+#ifndef PSUFONT_SNMP
+#define PROXY_NAME "version.dll"
+#define PROXY_EXPORTS(X) \
+    X(0, GetFileVersionInfoA) \
+    X(1, GetFileVersionInfoByHandle) \
+    X(2, GetFileVersionInfoExA) \
+    X(3, GetFileVersionInfoExW) \
+    X(4, GetFileVersionInfoSizeA) \
+    X(5, GetFileVersionInfoSizeExA) \
+    X(6, GetFileVersionInfoSizeExW) \
+    X(7, GetFileVersionInfoSizeW) \
+    X(8, GetFileVersionInfoW) \
+    X(9, VerFindFileA) \
+    X(10, VerFindFileW) \
+    X(11, VerInstallFileA) \
+    X(12, VerInstallFileW) \
+    X(13, VerLanguageNameA) \
+    X(14, VerLanguageNameW) \
+    X(15, VerQueryValueA) \
+    X(16, VerQueryValueW)
+#else
+#define PROXY_NAME "snmpapi.dll"
 // The game (and Windows' inetmib1.dll, which it uses to read the network
 // adapter) needs the real snmpapi.dll. Every export jumps straight to it.
-#define SNMP_EXPORTS(X) \
+#define PROXY_EXPORTS(X) \
     X(0, SnmpSvcAddrIsIpx) \
     X(1, SnmpSvcAddrToSocket) \
     X(2, SnmpSvcBufRevAndCpy) \
@@ -736,27 +761,30 @@ static DWORD WINAPI Retry(void*) {         // only needed when the exe unpacks i
     X(48, SnmpTfxQuery) \
     X(49, SnmpUtilUTF8ToUnicode) \
     X(50, SnmpUtilUnicodeToUTF8)
+#endif
 #define X(i, n) #n,
-static const char* const g_names[] = { SNMP_EXPORTS(X) };
+static const char* const g_names[] = { PROXY_EXPORTS(X) };
 #undef X
 extern "C" { void* g_real[sizeof g_names / sizeof *g_names]; }
 extern "C" void __stdcall ResolveExport(int i) {
     static HMODULE h;
     if (!h) {
         wchar_t p[MAX_PATH]; UINT l = GetSystemDirectoryW(p, MAX_PATH - 16); p[l] = 0;
-        wcscat(p, L"\\snmpapi.dll"); h = LoadLibraryW(p);
+        { char t[] = "\\" PROXY_NAME; size_t e = wcslen(p); for (char* c = t; *c; c++) p[e++] = *c; p[e] = 0; }; h = LoadLibraryW(p);
     }
     g_real[i] = h ? (void*)GetProcAddress(h, g_names[i]) : 0;
     if (!g_real[i]) {
-        Log("Windows' own snmpapi.dll has no %s", g_names[i]);
-        MessageBoxA(0, "Windows' own snmpapi.dll could not be used. Remove this mod's snmpapi.dll from the game folder.", "PSU HD Font", MB_ICONERROR);
+        Log("Windows' own " PROXY_NAME " has no %s", g_names[i]);
+        MessageBoxA(0, "Windows' own " PROXY_NAME " could not be used. Remove this mod's " PROXY_NAME " from the game folder.", "PSU HD Font", MB_ICONERROR);
         ExitProcess(1);
     }
 }
 #define X(i, n) extern "C" __attribute__((naked)) void P_##n() { __asm__ volatile( \
     "cmpl $0, _g_real+4*" #i "\n jne 1f\n pushal\n pushl $" #i "\n call _ResolveExport@4\n popal\n 1: jmp *_g_real+4*" #i "\n"); }
-SNMP_EXPORTS(X)
+PROXY_EXPORTS(X)
 #undef X
+
+#endif
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     if (why != DLL_PROCESS_ATTACH) return TRUE;
@@ -765,7 +793,11 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     wchar_t lp[MAX_PATH]; _snwprintf(lp, MAX_PATH, L"%ls\\psufont.log", g_dir); lp[MAX_PATH - 1] = 0;
     g_log = _wfopen(lp, L"w");
     LoadConfig();
-    Log("PSU HD Font 1.4");
+    #ifdef PSUFONT_ASI
+    Log("PSU HD Font Upscaler 1.4 (PSUHDFont.asi)");
+#else
+    Log("PSU HD Font Upscaler 1.4 (" PROXY_NAME ")");
+#endif
     { wchar_t e[MAX_PATH]; GetModuleFileNameW(0, e, MAX_PATH); e[MAX_PATH - 1] = 0; wchar_t* n = wcsrchr(e, L'\\'); uint8_t* b = (uint8_t*)GetModuleHandleW(0);
       IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
       Log("game: %ls, build %08lx, size %08lx", n ? n + 1 : e, nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage); }

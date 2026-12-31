@@ -26,25 +26,27 @@ In the HUD picture, only the name is drawn by this mod. The `LV` and `HP` text a
 
 ## What the DLL does
 
-`snmpapi.dll` is the whole mod. The name comes from a Windows networking library that the game already loads, so the game picks up this copy from its own folder. Here is everything it does:
+`version.dll` is the whole mod. Windows has its own `version.dll`, a small library that programs use to read version numbers from files. The game asks for it at startup and looks in its own folder first, so it loads this copy. Here is everything it does:
 
-1. **Passes networking calls through.** Every function the real `snmpapi.dll` offers is handed straight to Windows' own copy, so the game's networking works as before.
+1. **Passes the normal calls through.** Every function the real `version.dll` offers is handed straight to Windows' own copy, so version checks work as before.
 2. **Finds the text code.** It searches the running game's memory for the one function that copies a 16×16 letter into the text texture. If it doesn't find an exact match, it changes nothing.
 3. **Replaces that function in memory.** The game's `.exe` and data files on disk are never modified.
 4. **Enlarges the text texture.** Each 256×256 page of letters becomes 512×512 or 1024×1024, depending on your resolution.
 5. **Paints sharp letters.** Each letter is drawn from a clean outline in the same position as the original. The game still handles layout, spacing, colours, shadows and line breaks.
 
-**Files it writes,** all in the game folder: `psufont.log`, `psufont_sheet.bmp` and `psufont_letters.bin`. The last two are only saved when `SaveFontSheet=1`.
+**Files it writes:** only `psufont.log`, in the game folder. If you set `SaveDebugFiles=1`, it also saves `psufont_sheet.bmp` and `psufont_letters.bin` for troubleshooting.
 
 **What it doesn't do:** it doesn't connect to the internet, send anything anywhere, or change gameplay, stats or network traffic. The full source is in [`src/`](src).
 
 ## Install
 
 1. Download the zip from the [Releases](../../releases) page.
-2. Copy `snmpapi.dll` and `psufont.ini` into the game folder, next to the game's `.exe`. If there is already an `snmpapi.dll` there, it belongs to another mod, so don't overwrite it.
+2. Copy `version.dll` and `psufont.ini` into the game folder, next to the game's `.exe`. If there is already a `version.dll` there, it belongs to another mod, so don't overwrite it.
 3. Start the game normally.
 
-**To remove it,** delete `snmpapi.dll` and `psufont.ini`, plus `psufont.log`, `psufont_sheet.bmp` and `psufont_letters.bin` if they are there.
+**To remove it,** delete `version.dll`, `psufont.ini` and `psufont.log` from the game folder. Don't touch the `version.dll` in your Windows folder.
+
+To check which one you have, right-click the file and open **Properties**, then **Details**. This mod's copy says "PSU HD Font Upscaler".
 
 If you play on a private server, check its rules on client mods first.
 
@@ -68,7 +70,7 @@ Edit `psufont.ini`, then restart the game.
 | `Mode` | `upscale` = clean outlines (default), `trace` = older, softer automatic upscale, `font` = use a Windows font instead |
 | `Font`, `Weight`, `SizePercent` | Used only with `Mode=font` |
 | `Scale` | `0` = automatic, or `2`, `4`, `8`. Higher uses more memory |
-| `SaveFontSheet` | `1` = save a picture comparing the game's letters with the new ones |
+| `SaveDebugFiles` | `0` = off (default), `1` = save two troubleshooting files showing the game's own letters |
 
 ## Not working?
 
@@ -88,9 +90,11 @@ You need MinGW-w64 (32-bit).
 
 ```sh
 cd src
-i686-w64-mingw32-windres fonts.rc fonts.o
-i686-w64-mingw32-g++ -std=c++17 -O2 -msse2 -mstackrealign -shared -static -s -o snmpapi.dll psufont.cpp fonts.o snmpapi.def -lgdi32 -luser32 -Wl,--enable-stdcall-fixup
+i686-w64-mingw32-windres version.rc version.o
+i686-w64-mingw32-g++ -std=c++17 -O2 -msse2 -mstackrealign -shared -static -s -o version.dll psufont.cpp version.o version.def -lgdi32 -luser32 -Wl,--enable-stdcall-fixup
 ```
+
+If another mod already uses `version.dll`, the same code can be built as `snmpapi.dll`: add `-DPSUFONT_SNMP`, use `snmpapi.def` and change the output name.
 
 [`tools/`](tools) has the scripts that made the letter data. You don't need them to build the mod.
 
