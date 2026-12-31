@@ -1,0 +1,8 @@
+*.o
+*.exe
+/dist/
+src/snmpapi.dll
+src/psufont.log
+src/psufont_*.b*
+__pycache__/
+*.pkl
